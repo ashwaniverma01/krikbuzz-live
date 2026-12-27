@@ -38,9 +38,12 @@ flowchart LR
 ## 🚀 Quick Start
 
 <details open>
-<summary><b>1. Create your <code>.env</code> file in the project root</b></summary>
+<summary><b>1. Configure Environment (<code>.env.example</code>)</b></summary>
 
-Create a `.env` file in `Krikbuzz/` with the following values:
+```powershell
+cp .env.example .env
+# Add your GEMINI_API_KEY in .env
+```
 
 ```env
 # Server
@@ -106,6 +109,36 @@ npm run dev
 Open **`http://localhost:5173`** in your browser.
 
 </details>
+
+---
+
+## 📋 Feature Status
+
+| Requirement | Status | Implementation |
+|---|---|---|
+| **M1** Auth & Roles (`fan`, `admin`) | ✅ Complete | JWT + bcrypt, server-side RBAC (`403` on `/simulate` for fans) |
+| **M2** Live Feed & Scorecard | ✅ Complete | Monotonic `seq`, legal-ball overs, wides/no-balls, CRR, `demo` simulator (`2.5s`) |
+| **M3** Realtime & Reconnect Replay | ✅ Complete | `/ws?matchId=&since=`, DB replay + live buffer deduplication |
+| **M4** Predictions & Leaderboard | ✅ Complete | Over locking, 1 per fan/over (`409`), `10`/`3`/`0` scoring, live leaderboard |
+| **M5** Fan Chat & Moderation | ✅ Complete | Rate limit (`5/10s` → `429`), AI + regex moderation (`422`) |
+| **M6** Grounded AI Commentary & Ask | ✅ Complete | Async non-blocking commentary, deterministic DB JSON Q&A |
+| **M7** Mobile-First UI & A11y | ✅ Complete | Responsive React + Tailwind, ARIA live regions, loading/empty/error states |
+| **G1** 2-Instance Redis Pub/Sub | ✅ Complete | `docker-compose.yml --profile scale` (2× FastAPI + Nginx + Redis) |
+| **G2** AI Innings Summary | ✅ Complete | 3-highlight summary generated & broadcast when an innings ends |
+| **Bonus** PWA, Wicket Alerts, Voice Ask | ✅ Complete | Offline scorecard PWA, Browser Notifications on wickets, Web Speech API |
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the full system diagram, data model, and trade-offs.
+
+---
+
+## 🤖 AI Usage Log
+
+- **Runtime AI Provider**: Google **Gemini (`gemini-3.5-flash-lite`)** via `backend/app/ai_service.py`:
+  1. **Ball Commentary**: Generates 1-sentence TV-style commentary asynchronously from ball JSON only (`asyncio.create_task`, never blocking the WS hot path).
+  2. **Chat Moderation**: Fast regex pre-filter + Gemini toxicity classifier returning HTTP `422` on abuse.
+  3. **Ask the Match**: Receives only deterministic PostgreSQL scorecard JSON (`compute_scorecard`) at `temperature=0.0` with strict refusal instructions for unanswerable questions.
+  4. **Innings Summary (G2)**: Generates 3 bullet highlights from completed innings stats.
+- **Development Assistance**: Built with AI coding assistance (Antigravity) for scaffolding, FastAPI/React implementation, tests, and deployment configuration.
 
 ---
 
