@@ -1,102 +1,190 @@
-# Krikbuzz Live — Real-Time Cricket Match Centre with AI
+<div align="center">
 
-A production-grade, mobile-first live cricket match centre built with **Python (FastAPI)**, **PostgreSQL**, **Redis Pub/Sub**, **WebSockets**, **Gemini AI**, and **React + Tailwind CSS (PWA)**.
+# 🏏 Krikbuzz Live
+### Real-Time Cricket Match Centre with Grounded AI
+
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?style=for-the-badge&logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)
+![TailwindCSS](https://img.shields.io/badge/Tailwind_CSS-v4-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?style=for-the-badge&logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-7_Pub%2FSub-DC382D?style=for-the-badge&logo=redis&logoColor=white)
+![Gemini](https://img.shields.io/badge/Gemini_AI-3.5_Flash_Lite-8E75B2?style=for-the-badge&logo=googlegemini&logoColor=white)
+
+**Sub-second WebSocket fan-out · Lossless `seq`-based reconnect replay · Over predictions & live leaderboard · AI-moderated fan chat · Zero-hallucination "Ask the Match" · PWA + Voice Q&A**
+
+</div>
 
 ---
 
-## Architecture Overview
+## ⚡ Architecture (Hot Path vs. Cold Path)
 
-- **`backend/`**: FastAPI + Uvicorn + `asyncpg` + `redis.asyncio` + native WebSockets.
-  - **Hot Path**: Ball delivery (`Simulator` or `Admin`) → PostgreSQL `INSERT` with monotonic `seq` → Redis Pub/Sub → WebSocket fan-out in **< 50ms**.
-  - **Cold Path**: Async Gemini AI ball commentary (`asyncio.create_task`) and innings summaries never block the live feed.
-- **`frontend/`**: React 19 + Vite + Tailwind CSS + `vite-plugin-pwa` (offline scorecard cache, wicket browser notifications, Web Speech API voice Q&A).
-- **`docker-compose.yml`**: PostgreSQL 16, Redis 7, plus a `--profile scale` mode running **2 FastAPI instances behind Nginx** to demonstrate horizontal WebSocket scaling (G1).
-
----
-
-## Quick Start
-
-### 1. Configure Environment
-```bash
-cp .env.example .env
-# Add your GEMINI_API_KEY in .env (optional: deterministic fallbacks work even without a key)
+```mermaid
+flowchart LR
+    Sim["Ball Simulator / Admin"] -->|1. Insert monotonic seq| PG[(PostgreSQL)]
+    Sim -->|2. Publish < 50ms| Redis[(Redis Pub/Sub)]
+    Redis --> WS1["FastAPI Hub #1"]
+    Redis --> WS2["FastAPI Hub #2"]
+    WS1 --> Fans["Connected Fans (WS)"]
+    WS2 --> Fans
+    Sim -.->|3. Async Cold Path| AI["Gemini AI Commentary & Summary"]
+    AI -.->|4. Push commentary| Redis
 ```
 
-### 2. Start PostgreSQL & Redis
-```bash
+- **Hot Path (`< 50ms`)**: Ball deliveries never wait for LLM calls. Every delivery is persisted with a strictly increasing `seq` and fanned out immediately over WebSockets.
+- **Cold Path (Async)**: Ball-by-ball commentary and innings highlights run via `asyncio.create_task` and push updates seamlessly once ready.
+
+---
+
+## 🚀 Quick Start
+
+<details open>
+<summary><b>1. Create your <code>.env</code> file in the project root</b></summary>
+
+Create a `.env` file in `Krikbuzz/` with the following values:
+
+```env
+# Server
+APP_ENV=development
+PORT=8000
+INSTANCE_ID=api-1
+
+# Database & Redis (Docker Postgres mapped to 5433)
+DATABASE_URL=postgresql://krikbuzz:krikbuzz@127.0.0.1:5433/krikbuzz
+REDIS_URL=redis://localhost:6379/0
+
+# Auth
+JWT_SECRET=change-me-in-production-super-secret-key
+JWT_EXPIRES_HOURS=24
+
+# Gemini AI (https://aistudio.google.com/apikey)
+GEMINI_API_KEY=your-gemini-api-key-here
+GEMINI_MODEL=gemini-3.5-flash-lite
+
+# Simulator
+SIMULATOR_ENABLED=true
+SIMULATOR_INTERVAL_SEC=2.5
+
+# CORS
+CORS_ORIGINS=http://localhost:5173,http://localhost:3000,http://localhost:8080
+```
+
+</details>
+
+<details open>
+<summary><b>2. Start PostgreSQL & Redis (Docker)</b></summary>
+
+```powershell
 docker compose up -d postgres redis
 ```
 
-### 3. Run Backend (`backend/`)
-```bash
+> **Multi-Instance Scaling Demo (G1 — 2 FastAPI instances + Nginx + Redis Pub/Sub):**
+> ```powershell
+> docker compose --profile scale up --build
+> ```
+> Exposes load-balanced HTTP & WebSocket traffic on `http://localhost:8080`.
+
+</details>
+
+<details open>
+<summary><b>3. Run Backend & Frontend</b></summary>
+
+**Terminal 1 — FastAPI Backend:**
+```powershell
 cd backend
 python -m venv .venv
-# Windows: .venv\Scripts\activate | Linux/Mac: source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+.\.venv\Scripts\pip.exe install -r requirements.txt
+.\.venv\Scripts\uvicorn.exe app.main:app --reload --reload-dir app --port 8000
 ```
 
-### 4. Run Frontend (`frontend/`)
-```bash
+**Terminal 2 — React + Tailwind Frontend:**
+```powershell
 cd frontend
 npm install
 npm run dev
 ```
-Open `http://localhost:5173`.
 
-### Horizontal Scaling Demo (G1: 2 FastAPI Instances + Redis Pub/Sub)
-```bash
-docker compose --profile scale up --build
-```
-Nginx load-balances HTTP and WebSocket traffic across `backend-1` and `backend-2` on `http://localhost:8080`, synchronized via Redis Pub/Sub.
+Open **`http://localhost:5173`** in your browser.
+
+</details>
 
 ---
 
-## API & WebSocket Contract
+## 🔑 Seeded Demo Accounts
 
-| Endpoint | Description |
-|---|---|
-| `GET /api/health` | Returns `{"status": "ok"}` |
-| `POST /api/auth/signup` | `{email, password, name}` → `{"token", "user"}` (role: `fan`) |
-| `POST /api/auth/login` | `{email, password}` → `{"token", "user"}` |
-| `GET /api/matches` | List matches + live scorecards |
-| `GET /api/matches/:id/balls?since=<seq>` | Returns `{"balls": [...]}` for all deliveries with `seq > since` |
-| `WS /ws?matchId=<id>&since=<seq>` | Replays missed balls in order, then streams live `"type": "ball"` frames |
-| `POST /api/matches/:id/predictions` | `{innings, over, bucket}` (`0-5`, `6-10`, `11+`). Locked once over starts; 1 per fan/over |
-| `GET /api/matches/:id/leaderboard` | Live prediction leaderboard (`10` exact, `3` adjacent) |
-| `POST /api/matches/:id/chat` | `{text}` — rate-limited (5 msgs / 10s → `429`), AI moderated (`422` on abuse) |
-| `POST /api/matches/:id/ask` | `{question}` → `{"answer": "..."}` grounded strictly in DB stats |
-| `POST /api/matches/:id/simulate` | Admin-only (`403` for fans) |
-
-Seeded demo accounts:
-- **Fan**: `fan@krikbuzz.live` / `fan123`
-- **Admin**: `admin@krikbuzz.live` / `admin123`
+| Role | Email | Password | Capabilities |
+|---|---|---|---|
+| **Fan** | `fan@krikbuzz.live` | `fan123` | Predictions, Fan Chat, Ask AI, Live Feed |
+| **Admin** | `admin@krikbuzz.live` | `admin123` | All Fan features + `POST /api/matches/:id/simulate` |
 
 ---
 
-## Walkthrough Deep-Dive
+## 📡 API & WebSocket Contract
 
-1. **How does a reconnecting fan get missed balls without duplicates or gaps?**
-   - Every ball is persisted with a strictly increasing integer `seq` (`UNIQUE(match_id, seq)`).
-   - On `/ws?matchId=<id>&since=<seq>`, `WebSocketHub.connect_and_replay` marks the socket as `replaying=True`, queries `balls WHERE seq > since ORDER BY seq ASC`, streams them, then flushes any live balls buffered during the DB query (deduplicating by `seq`), before switching to live streaming.
+<details>
+<summary><b>Click to expand all endpoints & WebSocket frame formats</b></summary>
 
-2. **How do we stop the AI from inventing stats?**
-   - `scorecard.py` deterministically aggregates every batter's runs/balls/4s/6s/SR, bowler's overs/runs/wickets/economy, extras, and fall of wickets directly from PostgreSQL.
-   - `ask_match_ai` passes only that structured JSON snapshot with `temperature=0.0` and explicit instructions to refuse any question not answerable from the JSON.
+| Method & Path | Auth | Description |
+|---|---|---|
+| `GET /api/health` | Public | Returns `{"status": "ok"}` |
+| `POST /api/auth/signup` | Public | `{email, password, name}` → `{"token", "user"}` (role: `fan`) |
+| `POST /api/auth/login` | Public | `{email, password}` → `{"token", "user"}` |
+| `GET /api/matches` | Public | List matches with live scorecards |
+| `GET /api/matches/:id/balls?since=<seq>` | Public | Returns `{"balls": [...]}` for all deliveries with `seq > since` |
+| `WS /ws?matchId=<id>&since=<seq>` | Public | Replays missed balls in order, then streams `"type": "ball"` frames |
+| `POST /api/matches/:id/predictions` | Bearer | `{innings, over, bucket}` (`0-5`, `6-10`, `11+`). Locked once over starts; 1 per fan/over |
+| `GET /api/matches/:id/leaderboard` | Public | Live prediction leaderboard (`10` exact, `3` adjacent bucket) |
+| `POST /api/matches/:id/chat` | Bearer | `{text}` — rate-limited (5 msgs / 10s → `429`), AI moderated (`422` on abuse) |
+| `POST /api/matches/:id/ask` | Public | `{question}` → `{"answer": "..."}` grounded strictly in DB stats |
+| `POST /api/matches/:id/simulate` | Admin | Deliver simulated ball(s) (`403` for fans) |
 
-3. **What breaks first at 100,000 concurrent fans?**
-   - **Single-node WebSocket memory/FD limits & fan-out CPU**, followed by **DB connection pool saturation** during mass reconnect replay storms.
-   - **Mitigations**: Horizontal WS nodes behind L4/L7 LB using Redis Pub/Sub (already implemented for G1), caching recent `balls` in a Redis Stream/Sorted Set so reconnect replays don't hit PostgreSQL, and jittered client reconnect backoff.
+</details>
 
 ---
 
-## Running Tests
+## 🧪 Running Tests
 
-```bash
-# Unit tests (no DB required)
+```powershell
+# Unit tests (scorecard math, prediction scoring, moderation filter)
 cd backend
-pytest tests/test_unit.py -v
+.\.venv\Scripts\pytest.exe tests/test_unit.py -v
 
-# Full Contract + 50-Client WS Load Test (with backend running on :8000)
-pytest tests/test_contract_and_load.py -v
+# Full Contract + 50-Client WebSocket Load Test (with backend running on :8000)
+.\.venv\Scripts\pytest.exe tests/test_contract_and_load.py -v
 ```
+
+---
+
+## ☁️ Free Cloud Deployment (Render + Vercel)
+
+<details>
+<summary><b>Click for 1-click Render Blueprint + Vercel setup</b></summary>
+
+1. **Backend + PostgreSQL on Render**: Connect this repo as a **Blueprint** using [`render.yaml`](render.yaml) and paste your `GEMINI_API_KEY`.
+2. **Frontend on Vercel**: Import this repo with **Root Directory** = `frontend` and set environment variable `VITE_API_URL` = your Render backend URL.
+
+</details>
+
+---
+
+## 🧠 Walkthrough Architecture Notes
+
+<details>
+<summary><b>1. How does a reconnecting fan get missed balls without duplicates or gaps?</b></summary>
+
+Every delivery is persisted with a strictly increasing integer `seq` (`UNIQUE(match_id, seq)`). When a client reconnects to `/ws?matchId=<id>&since=<seq>`, `WebSocketHub.connect_and_replay` marks the socket `replaying=True`, queries `balls WHERE seq > since ORDER BY seq ASC`, streams missed balls, and flushes any live balls buffered during the query (deduplicating by `seq`) before switching to live streaming.
+
+</details>
+
+<details>
+<summary><b>2. How do we stop the AI from inventing stats?</b></summary>
+
+`scorecard.py` deterministically computes all batting, bowling, extras, overs, and fall-of-wickets stats directly from PostgreSQL. `ask_match_ai` passes only this structured JSON snapshot to Gemini (`temperature=0.0`) with strict instructions to cite only provided figures and refuse anything outside the dataset.
+
+</details>
+
+<details>
+<summary><b>3. What breaks first at 100,000 concurrent fans?</b></summary>
+
+Single-node WebSocket file descriptors/memory and fan-out CPU, followed by PostgreSQL connection pool saturation during mass reconnect replay storms. Mitigations: horizontal WS nodes behind L4/L7 LB via Redis Pub/Sub (`docker-compose.yml --profile scale`), caching recent balls in a Redis Sorted Set/Stream for replays, and jittered client reconnect backoff.
+
+</details>
